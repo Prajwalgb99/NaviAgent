@@ -47,12 +47,18 @@ class FailureMemory:
         stop = {"the", "and", "for", "with", "that", "this", "from", "into", "page", "find"}
         return sorted({w for w in words if w not in stop})
 
-    def record_failure(self, task: str, error: str, last_tool: str = "") -> FailureLesson:
+    def record_failure(
+        self,
+        task: str,
+        error: str,
+        last_tool: str = "",
+        custom_lesson: str | None = None,
+    ) -> FailureLesson:
         """Store a concise lesson derived from a failed task attempt."""
-        lesson = (
+        lesson = custom_lesson or (
             f"Previous attempt for '{task}' failed ({error}). "
             + (f"Last tool used: {last_tool}. " if last_tool else "")
-            + "Call read_page() to inspect exact selectors before clicking or typing, and verify filter/search buttons are clicked."
+            + "Call read_page() to inspect exact element_id/selectors before clicking or typing, and verify filter/search buttons are clicked."
         )
         entry = FailureLesson(
             task=task,

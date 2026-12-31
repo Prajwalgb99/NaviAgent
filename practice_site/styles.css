@@ -1,70 +1,74 @@
 :root {
-  --bg: #f8fafc;
+  --bg: #f1f5f9;
   --card: #ffffff;
   --text: #0f172a;
   --muted: #64748b;
-  --primary: #0f766e;
-  --primary-hover: #115e59;
+  --primary: #0d9488;
+  --primary-hover: #0f766e;
   --danger: #dc2626;
   --border: #e2e8f0;
 }
 
 * { box-sizing: border-box; }
 body {
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 header {
-  background: #0f172a;
+  background: linear-gradient(90deg, #0f172a 0%, #134e4a 100%);
   color: #fff;
   padding: 1rem 2rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.15);
 }
-header a { color: #cbd5e1; text-decoration: none; margin-left: 1.25rem; font-weight: 500; }
-header a:hover, header a.active { color: #fff; text-decoration: underline; }
-.brand { font-weight: 700; font-size: 1.15rem; color: #fff; margin: 0; }
-main { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+header a { color: #cbd5e1; text-decoration: none; margin-left: 1.25rem; font-weight: 500; transition: color 0.15s; }
+header a:hover, header a.active { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+.brand { font-weight: 700; font-size: 1.15rem; color: #fff; margin: 0; letter-spacing: -0.01em; }
+main { max-width: 1000px; margin: 2rem auto; padding: 0 1.25rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.1rem; }
 .card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 1.25rem;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  border-radius: 12px;
+  padding: 1.35rem;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
 }
 .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem; }
-label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 0.25rem; }
+label { display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.3rem; }
 input, select, textarea {
-  padding: 0.5rem 0.65rem;
+  padding: 0.55rem 0.75rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 0.95rem;
   width: 100%;
+  background: #fff;
 }
+input:focus, select:focus, textarea:focus { outline: 2px solid rgba(13, 148, 136, 0.25); border-color: var(--primary); }
 button {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 6px;
-  padding: 0.55rem 1rem;
-  font-size: 0.95rem;
+  border-radius: 8px;
+  padding: 0.6rem 1.05rem;
+  font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
 }
-button:hover { background: var(--primary-hover); }
+button:hover { background: var(--primary-hover); transform: translateY(-1px); }
 button.secondary { background: #475569; }
 button.danger { background: var(--danger); }
-table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
-th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid var(--border); }
-th { background: #f1f5f9; font-size: 0.875rem; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+th, td { text-align: left; padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--border); }
+th { background: #f8fafc; font-size: 0.84rem; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; }
 .badge {
   display: inline-block;
-  padding: 0.15rem 0.5rem;
+  padding: 0.2rem 0.55rem;
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -72,12 +76,13 @@ th { background: #f1f5f9; font-size: 0.875rem; }
   color: #115e59;
 }
 .status-banner {
-  padding: 0.85rem 1rem;
-  border-radius: 6px;
+  padding: 0.9rem 1.1rem;
+  border-radius: 8px;
   background: #ecfdf5;
   border: 1px solid #6ee7b7;
   color: #065f46;
   margin-top: 1rem;
   display: none;
+  font-weight: 500;
 }
 .status-banner.visible { display: block; }

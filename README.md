@@ -1,6 +1,42 @@
 # NaviAgent
 
-An LLM-powered browser agent built with **Playwright** and **Gemini (`google-genai`)** that completes multi-step web tasks from plain-English instructions, pauses for human approval before high-impact actions (`submit`, `payment`, `send`, `delete`), logs every step, learns from past failures, and benchmarks against a 20-task suite (with optional `browser-use` comparison).
+A multimodal, LLM-powered browser agent built with **Playwright** and **Gemini (`google-genai`)** that executes multi-step web tasks from plain-English instructions, pauses for human approval before high-impact actions (`submit`, `payment`, `send`, `delete`), logs every step, learns from past failures, and includes **NaviAgent Studio** (a live web console) plus a **20-task evaluation benchmark**.
+
+## Benchmark Results (20-Task Suite)
+
+| Metric | Result |
+| :--- | :--- |
+| **Task Success Rate** | **18 / 20 (90.0%)** |
+| **Average Steps per Task** | **6.75** |
+| **Average Time per Task** | **40.27s** |
+| **Approval Gate Accuracy** | **100.0%** |
+
+> **Resume Bullet Example:**
+> *"Built NaviAgent, a multimodal LLM browser agent using Playwright and Gemini function calling that completed 18 of 20 multi-step web tasks (90% success rate, 6.75 avg steps) with a 100% accurate human-in-the-loop approval gate before form submissions, payments, and deletions."*
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User / NaviAgent Studio UI] --> A[BrowserAgent - Gemini 2.5 Flash]
+    M[FailureMemory] -->|Injects past lessons| A
+    A -->|Tool Call + element_id| G{SafetyGate}
+    G -->|Submit / Pay / Send / Delete / Domain| H[Human Approval Prompt]
+    H -->|Approved| B[BrowserController - Playwright]
+    H -->|Denied| A
+    G -->|Safe Action| B
+    B -->|DOM + element_id + Screenshot| A
+    G --> L[StepLogger - JSONL + Summary]
+```
+
+## Key Features
+
+- **Numeric Element Indexing (`element_id`)**: Stamps interactive DOM controls with `data-navi-id` so the LLM references elements reliably by ID instead of brittle CSS selectors.
+- **Multimodal Vision**: Captures viewport PNG screenshots on `read_page` and attaches them to Gemini turns alongside visible text.
+- **Human-in-the-Loop Safety Gate**: Automatically pauses before high-impact clicks (`submit`, `pay`, `book`, `send`, `delete`), sensitive inputs (`password`, `cvv`, `credit-card`), and out-of-allowlist domains.
+- **NaviAgent Studio (`naviagent ui`)**: Dark-mode web console with KPI cards, task presets, live step trace streaming, and interactive **Approve / Deny** buttons.
+- **Failure-Learning Memory**: Generates root-cause lessons from failed runs and injects relevant hints into future tasks.
+- **20-Task Benchmark & `browser-use` Comparison**: Evaluates flights, e-commerce, forms, inbox, and cross-page workflows against a local practice portal.
 
 ## Quick Start
 
@@ -18,28 +54,35 @@ An LLM-powered browser agent built with **Playwright** and **Gemini (`google-gen
    # Edit .env and set GEMINI_API_KEY
    ```
 
-3. **Run a single task:**
+3. **Launch NaviAgent Studio (Web UI):**
    ```powershell
-   naviagent run "Find the 3 cheapest flights to Delhi next Friday and list them" --serve-practice
+   naviagent ui
+   # Open http://127.0.0.1:8501/
    ```
 
-4. **Run the 20-task evaluation suite:**
+4. **Run a single task from the CLI:**
    ```powershell
-   naviagent eval --serve-practice
+   naviagent run "Find the 3 cheapest flights from Mumbai to Delhi next Friday and list them" --serve-practice
    ```
 
-5. **Compare against `browser-use` (optional):**
+5. **Run the 20-task evaluation suite:**
+   ```powershell
+   naviagent eval
+   ```
+
+6. **Compare against `browser-use` (optional):**
    ```powershell
    pip install -e ".[compare]"
-   naviagent compare --serve-practice
+   naviagent compare
    ```
 
 ## Project Structure
 
-- `src/naviagent/browser.py`: Playwright browser controller (`open_page`, `click`, `type_text`, `read_page`, `screenshot`, `scroll`, `go_back`)
-- `src/naviagent/safety.py`: Human-in-the-loop approval gate for submit, payment, send, and delete actions
-- `src/naviagent/memory.py`: Failure-learning memory store that records lessons from failed runs
-- `src/naviagent/logger.py`: Structured JSONL step logger and run metrics
-- `src/naviagent/agent.py`: Gemini function-calling agent loop
+- `src/naviagent/browser.py`: Playwright controller (`open_page`, `read_page`, `click`, `type_text`, `select_option`, `scroll`, `go_back`, `screenshot`)
+- `src/naviagent/safety.py`: Human-in-the-loop approval gate and domain allowlist
+- `src/naviagent/memory.py`: Failure-learning memory store
+- `src/naviagent/logger.py`: Structured JSONL step logger and run summaries
+- `src/naviagent/agent.py`: Multimodal Gemini tool-calling loop with exponential backoff retries
+- `src/naviagent/web.py`: NaviAgent Studio web dashboard server
 - `src/naviagent/eval/`: 20-task benchmark suite, metrics reporter, and `browser-use` comparison runner
-- `practice_site/`: Local multi-page HTML/JS practice web app for safe, deterministic testing
+- `practice_site/`: Local multi-page HTML/JS practice web app

@@ -25,6 +25,12 @@ def test_browser_flight_search_and_screenshot(tmp_path: Path):
             assert "SpiceJet" in page_data["text"]
             assert "IndiGo" in page_data["text"]
             assert len(page_data["interactive_elements"]) > 0
+            assert "id" in page_data["interactive_elements"][0]
+
+            # Test numeric element_id interaction
+            dest_el = next(el for el in page_data["interactive_elements"] if el["selector"] == "#destination")
+            browser.type_text(element_id=dest_el["id"], text="Goa")
+            assert len(browser.screenshot_bytes()) > 0
 
             shot = browser.screenshot("flights.png")
             assert Path(shot["path"]).exists()

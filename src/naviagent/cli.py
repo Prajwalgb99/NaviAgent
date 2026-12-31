@@ -9,6 +9,7 @@ from naviagent.agent import BrowserAgent
 from naviagent.config import Settings
 from naviagent.eval.compare_browser_use import run_comparison
 from naviagent.eval.runner import run_evaluation, start_practice_server
+from naviagent.web import serve_studio
 
 
 def main() -> None:
@@ -30,6 +31,9 @@ def main() -> None:
 
     srv_p = subparsers.add_parser("serve-practice", help="Serve the local practice site for manual inspection.")
     srv_p.add_argument("--port", type=int, default=8765, help="Port to bind.")
+
+    ui_p = subparsers.add_parser("ui", help="Launch NaviAgent Studio web dashboard.")
+    ui_p.add_argument("--port", type=int, default=8501, help="Port to bind.")
 
     args = parser.parse_args()
     console = Console()
@@ -75,6 +79,10 @@ def main() -> None:
 
     if args.command == "compare":
         run_comparison(settings=settings, limit=args.limit)
+        return
+
+    if args.command == "ui":
+        serve_studio(port=args.port)
         return
 
 

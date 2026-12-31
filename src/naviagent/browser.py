@@ -25,6 +25,7 @@ class BrowserController:
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
+        self._element_map: dict[int, str] = {}
 
     def __enter__(self) -> BrowserController:
         self.start()
@@ -71,42 +72,53 @@ class BrowserController:
             "title": self.page.title(),
         }
 
-    def click(self, selector: str) -> dict[str, Any]:
-        """Click an element matching a CSS, text, or testid selector."""
-        locator = self._resolve_locator(selector)
+    def click(self, selector: str = "", element_id: int | None = None) -> dict[str, Any]:
+        """Click an element by numeric element_id (from read_page) or CSS/text selector."""
+        locator, resolved = self.resolve_target(selector=selector, element_id=element_id)
         text = self._safe_inner_text(locator)
         locator.click()
         self.page.wait_for_load_state("domcontentloaded")
         return {
             "status": "ok",
-            "clicked": selector,
+            "clicked": resolved,
             "element_text": text,
             "url": self.page.url,
         }
 
-    def type_text(self, selector: str, text: str, clear: bool = True) -> dict[str, Any]:
-        """Type text into an input or textarea element."""
-        locator = self._resolve_locator(selector)
+    def type_text(
+        self,
+        selector: str = "",
+        text: str = "",
+        clear: bool = True,
+        element_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Type text into an input or textarea element by element_id or selector."""
+        locator, resolved = self.resolve_target(selector=selector, element_id=element_id)
         if clear:
             locator.fill(text)
         else:
             locator.type(text)
         return {
             "status": "ok",
-            "selector": selector,
+            "selector": resolved,
             "typed_length": len(text),
         }
 
-    def select_option(self, selector: str, value: str) -> dict[str, Any]:
+    def select_option(
+        self,
+        selector: str = "",
+        value: str = "",
+        element_id: int | None = None,
+    ) -> dict[str, Any]:
         """Select an option from a <select> dropdown by value or visible label."""
-        locator = self._resolve_locator(selector)
+        locator, resolved = self.resolve_target(selector=selector, element_id=element_id)
         try:
             locator.select_option(value=value)
         except Exception:
             locator.select_option(label=value)
         return {
             "status": "ok",
-            "selector": selector,
+            "selector": resolved,
             "selected": value,
         }
 
@@ -124,26 +136,31 @@ class BrowserController:
             "interactive_elements": elements,
         }
 
-    def get_interactive_elements(self, limit: int = 40) -> list[dict[str, str]]:
-        """Extract visible interactive controls (links, buttons, inputs, selects) with suggested selectors."""
+    def get_interactive_elements(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Extract visible interactive controls and assign numeric element_ids."""
         script = """
         (limit) => {
           const nodes = Array.from(document.querySelectorAll('a, button, input, select, textarea'));
           const results = [];
+          let nextId = 1;
           for (const el of nodes) {
             const style = window.getComputedStyle(el);
             if (style.display === 'none' || style.visibility === 'hidden') continue;
             const rect = el.getBoundingClientRect();
             if (rect.width === 0 && rect.height === 0) continue;
 
+            const eid = nextId++;
+            el.setAttribute('data-navi-id', String(eid));
+
             let selector = '';
             if (el.id) selector = '#' + el.id;
             else if (el.dataset && el.dataset.testid) selector = `[data-testid="${el.dataset.testid}"]`;
             else if (el.tagName === 'A' && el.getAttribute('href')) selector = `a[href="${el.getAttribute('href')}"]`;
             else if (el.innerText && el.innerText.trim()) selector = `text=${el.innerText.trim().slice(0, 40)}`;
-            else selector = el.tagName.toLowerCase();
+            else selector = `[data-navi-id="${eid}"]`;
 
             results.push({
+              id: eid,
               tag: el.tagName.toLowerCase(),
               type: el.getAttribute('type') || '',
               selector,
@@ -154,7 +171,23 @@ class BrowserController:
           return results;
         }
         """
-        return self.page.evaluate(script, limit)
+        elements = self.page.evaluate(script, limit)
+        self._element_map = {el["id"]: f'[data-navi-id="{el["id"]}"]' for el in elements}
+        return elements
+
+    def screenshot_bytes(self) -> bytes:
+        """Capture the current viewport as PNG bytes for multimodal LLM inspection."""
+        return self.page.screenshot(full_page=False)
+
+    def resolve_target(self, selector: str = "", element_id: int | None = None):
+        """Resolve an element_id or CSS/text selector into (Locator, selector_str)."""
+        if element_id is not None:
+            eid = int(element_id)
+            mapped = self._element_map.get(eid, f'[data-navi-id="{eid}"]')
+            return self.page.locator(mapped).first, mapped
+        if not selector:
+            raise ValueError("Either 'element_id' or 'selector' must be provided.")
+        return self.page.locator(selector).first, selector
 
     def screenshot(self, filename: str = "screenshot.png") -> dict[str, Any]:
         """Save a screenshot of the current viewport."""
@@ -182,3 +215,26 @@ class BrowserController:
             return locator.inner_text(timeout=1000).strip()[:100]
         except Exception:
             return ""
+
+    def describe_target(self, selector: str = "", element_id: int | None = None) -> dict[str, str]:
+        """Return human-readable button text and surrounding container context for approval prompts."""
+        locator, resolved = self.resolve_target(selector=selector, element_id=element_id)
+        button_text = self._safe_inner_text(locator)
+        context_text = ""
+        try:
+            context_text = locator.evaluate(
+                """(el) => {
+                    const box = el.closest('.card, tr, form, li, section');
+                    const raw = box ? box.innerText : (el.parentElement ? el.parentElement.innerText : '');
+                    return (raw || '').replace(/\\s+/g, ' ').trim().slice(0, 180);
+                }"""
+            )
+        except Exception:
+            context_text = ""
+        return {
+            "selector": resolved,
+            "element_text": button_text,
+            "context": context_text,
+            "page_title": self.page.title(),
+            "url": self.page.url,
+        }

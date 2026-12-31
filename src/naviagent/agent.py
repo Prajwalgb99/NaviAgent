@@ -1,8 +1,9 @@
-"""Gemini-powered Playwright browser agent loop (Week 2 + Week 3 + Memory)."""
+"""Gemini-powered Playwright browser agent loop (Multimodal + SafetyGate + FailureMemory)."""
 
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any
 
@@ -18,9 +19,9 @@ from naviagent.safety import SafetyGate
 SYSTEM_PROMPT = """You are NaviAgent, a careful web-browsing assistant controlling a real Chromium browser via tools.
 Follow these rules:
 1. Start by opening the target URL with `open_page` and inspecting it with `read_page`.
-2. Use the exact CSS / testid / text selectors returned by `read_page` (`interactive_elements`).
-3. After typing into search/filter fields, remember to click the Search or Filter button if the page has one, then call `read_page` to verify results.
-4. Never invent prices, names, or statuses—only report values you directly observed from `read_page`.
+2. Prefer passing the numeric `element_id` returned in `read_page`'s `interactive_elements` (or a CSS selector if needed).
+3. After typing or selecting in search/filter fields, click the Search or Filter button if the page has one, then call `read_page` to verify results.
+4. Never invent prices, names, or statuses—only report values you directly observed from `read_page` or the attached screenshot.
 5. If a tool returns `approval_denied`, stop trying that action and report clearly to the user that the action was cancelled by the human approval gate.
 6. When the task is complete, respond with a clear, concise final answer (no tool calls).
 """
@@ -42,7 +43,7 @@ def _build_tool_declarations() -> types.Tool:
             ),
             types.FunctionDeclaration(
                 name="read_page",
-                description="Read the current page's visible text and interactive elements with selectors.",
+                description="Read the current page's visible text, numbered interactive elements, and viewport screenshot.",
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={},
@@ -50,25 +51,26 @@ def _build_tool_declarations() -> types.Tool:
             ),
             types.FunctionDeclaration(
                 name="click",
-                description="Click an element using a selector from read_page (e.g. '#search-btn', 'text=Flights').",
+                description="Click an element using its numeric element_id from read_page, or a Playwright selector.",
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={
-                        "selector": types.Schema(type=types.Type.STRING, description="Playwright selector."),
+                        "element_id": types.Schema(type=types.Type.INTEGER, description="Numeric element id from read_page."),
+                        "selector": types.Schema(type=types.Type.STRING, description="Fallback Playwright selector."),
                     },
-                    required=["selector"],
                 ),
             ),
             types.FunctionDeclaration(
                 name="type_text",
-                description="Type text into an input or textarea element.",
+                description="Type text into an input or textarea element using element_id or selector.",
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={
-                        "selector": types.Schema(type=types.Type.STRING, description="Input selector."),
+                        "element_id": types.Schema(type=types.Type.INTEGER, description="Numeric element id from read_page."),
+                        "selector": types.Schema(type=types.Type.STRING, description="Fallback input selector."),
                         "text": types.Schema(type=types.Type.STRING, description="Text to enter."),
                     },
-                    required=["selector", "text"],
+                    required=["text"],
                 ),
             ),
             types.FunctionDeclaration(
@@ -77,10 +79,11 @@ def _build_tool_declarations() -> types.Tool:
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={
-                        "selector": types.Schema(type=types.Type.STRING, description="Select element selector."),
+                        "element_id": types.Schema(type=types.Type.INTEGER, description="Numeric element id from read_page."),
+                        "selector": types.Schema(type=types.Type.STRING, description="Fallback select selector."),
                         "value": types.Schema(type=types.Type.STRING, description="Option value or label."),
                     },
-                    required=["selector", "value"],
+                    required=["value"],
                 ),
             ),
             types.FunctionDeclaration(
@@ -104,7 +107,7 @@ def _build_tool_declarations() -> types.Tool:
             ),
             types.FunctionDeclaration(
                 name="screenshot",
-                description="Take a screenshot of the current page.",
+                description="Save a screenshot of the current page to disk.",
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={
@@ -129,9 +132,58 @@ class BrowserAgent:
         if not self.settings.gemini_api_key:
             raise ValueError("GEMINI_API_KEY is not set. Add it to .env or your environment.")
         self.client = genai.Client(api_key=self.settings.gemini_api_key)
-        self.safety_gate = safety_gate or SafetyGate()
+        self.safety_gate = safety_gate or SafetyGate(allowed_domains=self.settings.allowed_domains)
         self.memory = memory or FailureMemory(self.settings.memory_path)
         self.tools = [_build_tool_declarations()]
+
+    def _generate_with_retry(self, contents: list[types.Content], max_retries: int = 5):
+        """Call Gemini generate_content with backoff, honoring API retryDelay on 429/503 errors."""
+        delay = 2.0
+        for attempt in range(max_retries):
+            try:
+                return self.client.models.generate_content(
+                    model=self.settings.model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        tools=self.tools,
+                        temperature=0.2,
+                    ),
+                )
+            except Exception as exc:
+                msg = str(exc)
+                lower = msg.lower()
+                is_transient = any(code in lower for code in ("429", "resource_exhausted", "503", "unavailable", "timeout"))
+                if not is_transient or attempt == max_retries - 1:
+                    raise
+                match = re.search(r"retry in (\d+(?:\.\d+)?)s|retryDelay['\"]?:\s*['\"]?(\d+)s", msg, re.IGNORECASE)
+                if match:
+                    api_wait = float(match.group(1) or match.group(2)) + 1.5
+                    wait_sec = min(max(delay, api_wait), 65.0)
+                else:
+                    wait_sec = delay
+                time.sleep(wait_sec)
+                delay = min(delay * 2, 32.0)
+
+    def _summarize_failure(self, task: str, error: str, logger: StepLogger) -> str | None:
+        """Ask Gemini for a concise root-cause lesson from the failed step trace."""
+        try:
+            trace = [
+                {"step": s.step, "tool": s.tool, "args": s.args, "error": s.error}
+                for s in logger.steps[-6:]
+            ]
+            prompt = (
+                f"Task failed: {task}\nError: {error}\nRecent steps: {json.dumps(trace)}\n"
+                "In 1-2 short sentences, state the root cause and exact fix for the next attempt."
+            )
+            resp = self.client.models.generate_content(
+                model=self.settings.model,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.1),
+            )
+            return (resp.text or "").strip() or None
+        except Exception:
+            return None
 
     def run(self, task: str, start_url: str | None = None, run_id: str | None = None) -> RunLog:
         """Execute a plain-English web task and return the structured RunLog."""
@@ -158,15 +210,7 @@ class BrowserAgent:
             screenshots_dir=self.settings.screenshots_dir,
         ) as browser:
             for step_num in range(1, self.settings.max_steps + 1):
-                response = self.client.models.generate_content(
-                    model=self.settings.model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
-                        tools=self.tools,
-                        temperature=0.2,
-                    ),
-                )
+                response = self._generate_with_retry(contents)
 
                 candidate = response.candidates[0]
                 contents.append(candidate.content)
@@ -183,6 +227,7 @@ class BrowserAgent:
                     break
 
                 tool_response_parts: list[types.Part] = []
+                vision_parts: list[types.Part] = []
                 for fc in function_calls:
                     name = fc.name
                     args = dict(fc.args or {})
@@ -190,15 +235,22 @@ class BrowserAgent:
                     t0 = time.perf_counter()
 
                     element_text = ""
-                    if name == "click" and "selector" in args:
+                    context_info: dict[str, Any] = {}
+                    if name in ("click", "type_text"):
                         try:
-                            element_text = browser._safe_inner_text(
-                                browser._resolve_locator(args["selector"])
+                            context_info = browser.describe_target(
+                                selector=args.get("selector", ""),
+                                element_id=args.get("element_id"),
                             )
+                            element_text = context_info.get("element_text", "")
+                            if "selector" not in args:
+                                args["selector"] = context_info.get("selector", "")
                         except Exception:
                             element_text = ""
 
-                    decision = self.safety_gate.check(name, args, element_text=element_text)
+                    decision = self.safety_gate.check(
+                        name, args, element_text=element_text, context_info=context_info
+                    )
                     error_msg: str | None = None
 
                     if decision.requires_approval and not decision.approved:
@@ -210,6 +262,9 @@ class BrowserAgent:
                     else:
                         try:
                             result = self._dispatch_tool(browser, name, args)
+                            if name == "read_page" and self.settings.vision_enabled:
+                                png = browser.screenshot_bytes()
+                                vision_parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
                         except Exception as exc:
                             error_msg = str(exc)
                             result = {"status": "error", "error": error_msg}
@@ -233,13 +288,19 @@ class BrowserAgent:
                         )
                     )
 
-                contents.append(types.Content(role="user", parts=tool_response_parts))
+                contents.append(types.Content(role="user", parts=tool_response_parts + vision_parts))
             else:
                 run_error = f"Reached max_steps ({self.settings.max_steps}) without completing the task."
                 final_answer = run_error
 
         if not success:
-            self.memory.record_failure(task=task, error=run_error or "Unknown failure", last_tool=last_tool)
+            custom_lesson = self._summarize_failure(task, run_error or "Unknown failure", logger)
+            self.memory.record_failure(
+                task=task,
+                error=run_error or "Unknown failure",
+                last_tool=last_tool,
+                custom_lesson=custom_lesson,
+            )
 
         return logger.finalize(
             task=task,
@@ -258,11 +319,19 @@ class BrowserAgent:
         if name == "read_page":
             return browser.read_page()
         if name == "click":
-            return browser.click(args["selector"])
+            return browser.click(selector=args.get("selector", ""), element_id=args.get("element_id"))
         if name == "type_text":
-            return browser.type_text(args["selector"], args["text"])
+            return browser.type_text(
+                selector=args.get("selector", ""),
+                text=args["text"],
+                element_id=args.get("element_id"),
+            )
         if name == "select_option":
-            return browser.select_option(args["selector"], args["value"])
+            return browser.select_option(
+                selector=args.get("selector", ""),
+                value=args["value"],
+                element_id=args.get("element_id"),
+            )
         if name == "scroll":
             return browser.scroll(args.get("direction", "down"))
         if name == "go_back":

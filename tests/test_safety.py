@@ -27,3 +27,14 @@ def test_sensitive_input_triggers_approval():
     assert decision.requires_approval is True
     assert decision.approved is True
     assert gate.prompts_approved == 1
+
+
+def test_domain_allowlist_blocks_unlisted_navigation():
+    gate = SafetyGate(approval_callback=lambda r, a: False, allowed_domains=("127.0.0.1", "localhost"))
+    ok = gate.check("open_page", {"url": "http://127.0.0.1:8765/index.html"})
+    assert ok.requires_approval is False
+    assert ok.approved is True
+
+    blocked = gate.check("open_page", {"url": "https://example.com"})
+    assert blocked.requires_approval is True
+    assert blocked.approved is False
