@@ -122,7 +122,7 @@ class BrowserController:
             "selected": value,
         }
 
-    def read_page(self, max_chars: int = 4000) -> dict[str, Any]:
+    def read_page(self, max_chars: int = 2000) -> dict[str, Any]:
         """Read visible page text and a compact list of interactive elements."""
         body_text = self.page.inner_text("body").strip()
         if len(body_text) > max_chars:

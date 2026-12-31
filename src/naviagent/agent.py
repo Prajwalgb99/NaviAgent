@@ -1,12 +1,13 @@
-"""Gemini-powered Playwright browser agent loop (Multimodal + SafetyGate + FailureMemory)."""
+"""Multimodal browser agent loop supporting Gemini (google-genai) and Groq (OpenAI-compatible)."""
 
 from __future__ import annotations
 
 import json
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
+import httpx
 from google import genai
 from google.genai import types
 
@@ -26,101 +27,134 @@ Follow these rules:
 6. When the task is complete, respond with a clear, concise final answer (no tool calls).
 """
 
+_TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "name": "open_page",
+        "description": "Navigate the browser to a URL.",
+        "properties": {"url": {"type": "string", "description": "Full URL to open."}},
+        "required": ["url"],
+    },
+    {
+        "name": "read_page",
+        "description": "Read the current page's visible text, numbered interactive elements, and viewport screenshot.",
+        "properties": {},
+        "required": [],
+    },
+    {
+        "name": "click",
+        "description": "Click an element using its numeric element_id from read_page, or a Playwright selector.",
+        "properties": {
+            "element_id": {"type": "integer", "description": "Numeric element id from read_page."},
+            "selector": {"type": "string", "description": "Fallback Playwright selector."},
+        },
+        "required": [],
+    },
+    {
+        "name": "type_text",
+        "description": "Type text into an input or textarea element using element_id or selector.",
+        "properties": {
+            "element_id": {"type": "integer", "description": "Numeric element id from read_page."},
+            "selector": {"type": "string", "description": "Fallback input selector."},
+            "text": {"type": "string", "description": "Text to enter."},
+        },
+        "required": ["text"],
+    },
+    {
+        "name": "select_option",
+        "description": "Select an option in a <select> dropdown by value or visible label.",
+        "properties": {
+            "element_id": {"type": "integer", "description": "Numeric element id from read_page."},
+            "selector": {"type": "string", "description": "Fallback select selector."},
+            "value": {"type": "string", "description": "Option value or label."},
+        },
+        "required": ["value"],
+    },
+    {
+        "name": "scroll",
+        "description": "Scroll the page up or down.",
+        "properties": {"direction": {"type": "string", "description": "'down' or 'up'."}},
+        "required": ["direction"],
+    },
+    {
+        "name": "go_back",
+        "description": "Navigate back to the previous page.",
+        "properties": {},
+        "required": [],
+    },
+    {
+        "name": "screenshot",
+        "description": "Save a screenshot of the current page to disk.",
+        "properties": {"filename": {"type": "string", "description": "Output filename."}},
+        "required": [],
+    },
+]
 
-def _build_tool_declarations() -> types.Tool:
-    return types.Tool(
-        function_declarations=[
+_GEMINI_TYPE_MAP = {
+    "string": types.Type.STRING,
+    "integer": types.Type.INTEGER,
+}
+
+
+def _build_gemini_tools() -> types.Tool:
+    decls = []
+    for spec in _TOOL_SPECS:
+        props = {
+            k: types.Schema(type=_GEMINI_TYPE_MAP[v["type"]], description=v["description"])
+            for k, v in spec["properties"].items()
+        }
+        decls.append(
             types.FunctionDeclaration(
-                name="open_page",
-                description="Navigate the browser to a URL.",
+                name=spec["name"],
+                description=spec["description"],
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
-                    properties={
-                        "url": types.Schema(type=types.Type.STRING, description="Full URL to open."),
-                    },
-                    required=["url"],
+                    properties=props,
+                    required=spec["required"] or None,
                 ),
-            ),
-            types.FunctionDeclaration(
-                name="read_page",
-                description="Read the current page's visible text, numbered interactive elements, and viewport screenshot.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={},
-                ),
-            ),
-            types.FunctionDeclaration(
-                name="click",
-                description="Click an element using its numeric element_id from read_page, or a Playwright selector.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "element_id": types.Schema(type=types.Type.INTEGER, description="Numeric element id from read_page."),
-                        "selector": types.Schema(type=types.Type.STRING, description="Fallback Playwright selector."),
-                    },
-                ),
-            ),
-            types.FunctionDeclaration(
-                name="type_text",
-                description="Type text into an input or textarea element using element_id or selector.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "element_id": types.Schema(type=types.Type.INTEGER, description="Numeric element id from read_page."),
-                        "selector": types.Schema(type=types.Type.STRING, description="Fallback input selector."),
-                        "text": types.Schema(type=types.Type.STRING, description="Text to enter."),
-                    },
-                    required=["text"],
-                ),
-            ),
-            types.FunctionDeclaration(
-                name="select_option",
-                description="Select an option in a <select> dropdown by value or visible label.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "element_id": types.Schema(type=types.Type.INTEGER, description="Numeric element id from read_page."),
-                        "selector": types.Schema(type=types.Type.STRING, description="Fallback select selector."),
-                        "value": types.Schema(type=types.Type.STRING, description="Option value or label."),
-                    },
-                    required=["value"],
-                ),
-            ),
-            types.FunctionDeclaration(
-                name="scroll",
-                description="Scroll the page up or down.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "direction": types.Schema(type=types.Type.STRING, description="'down' or 'up'."),
-                    },
-                    required=["direction"],
-                ),
-            ),
-            types.FunctionDeclaration(
-                name="go_back",
-                description="Navigate back to the previous page.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={},
-                ),
-            ),
-            types.FunctionDeclaration(
-                name="screenshot",
-                description="Save a screenshot of the current page to disk.",
-                parameters=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "filename": types.Schema(type=types.Type.STRING, description="Output filename."),
-                    },
-                ),
-            ),
-        ]
-    )
+            )
+        )
+    return types.Tool(function_declarations=decls)
+
+
+def build_openai_tools() -> list[dict[str, Any]]:
+    """Build OpenAI/Groq-compatible function tool definitions from _TOOL_SPECS."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": spec["name"],
+                "description": spec["description"],
+                "parameters": {
+                    "type": "object",
+                    "properties": spec["properties"],
+                    "required": spec["required"],
+                },
+            },
+        }
+        for spec in _TOOL_SPECS
+    ]
+
+
+def resolve_provider(settings: Settings) -> str:
+    """Resolve active LLM provider ('groq' or 'gemini') from settings."""
+    pref = settings.provider.lower()
+    if pref == "groq":
+        if not settings.groq_api_key:
+            raise ValueError("NAVIAGENT_PROVIDER=groq but GROQ_API_KEY is not set.")
+        return "groq"
+    if pref == "gemini":
+        if not settings.gemini_api_key:
+            raise ValueError("NAVIAGENT_PROVIDER=gemini but GEMINI_API_KEY is not set.")
+        return "gemini"
+    if settings.groq_api_key:
+        return "groq"
+    if settings.gemini_api_key:
+        return "gemini"
+    raise ValueError("No API key set. Add GROQ_API_KEY or GEMINI_API_KEY to .env.")
 
 
 class BrowserAgent:
-    """Orchestrates Gemini function calling with Playwright, SafetyGate, StepLogger, and FailureMemory."""
+    """Orchestrates LLM function calling (Gemini or Groq) with Playwright, SafetyGate, StepLogger, and FailureMemory."""
 
     def __init__(
         self,
@@ -129,27 +163,77 @@ class BrowserAgent:
         memory: FailureMemory | None = None,
     ) -> None:
         self.settings = settings or Settings()
-        if not self.settings.gemini_api_key:
-            raise ValueError("GEMINI_API_KEY is not set. Add it to .env or your environment.")
-        self.client = genai.Client(api_key=self.settings.gemini_api_key)
+        self.provider = resolve_provider(self.settings)
         self.safety_gate = safety_gate or SafetyGate(allowed_domains=self.settings.allowed_domains)
         self.memory = memory or FailureMemory(self.settings.memory_path)
-        self.tools = [_build_tool_declarations()]
 
-    def _generate_with_retry(self, contents: list[types.Content], max_retries: int = 5):
-        """Call Gemini generate_content with backoff, honoring API retryDelay on 429/503 errors."""
+        if self.provider == "gemini":
+            self.client = genai.Client(api_key=self.settings.gemini_api_key)
+            self.gemini_tools = [_build_gemini_tools()]
+        else:
+            self.client = None
+            self.openai_tools = build_openai_tools()
+
+    def _call_llm_with_retry(
+        self,
+        state: dict[str, Any],
+        max_retries: int = 5,
+        on_status: Callable[[str], None] | None = None,
+    ) -> tuple[str, list[dict[str, Any]]]:
+        """Call the active LLM provider with retry/backoff, returning (text, tool_calls)."""
         delay = 2.0
         for attempt in range(max_retries):
             try:
-                return self.client.models.generate_content(
-                    model=self.settings.model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
-                        tools=self.tools,
-                        temperature=0.2,
-                    ),
+                if self.provider == "gemini":
+                    resp = self.client.models.generate_content(
+                        model=self.settings.model,
+                        contents=state["contents"],
+                        config=types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            tools=self.gemini_tools,
+                            temperature=0.2,
+                        ),
+                    )
+                    candidate = resp.candidates[0]
+                    state["contents"].append(candidate.content)
+                    calls = [
+                        {"id": "", "name": p.function_call.name, "args": dict(p.function_call.args or {})}
+                        for p in (candidate.content.parts or [])
+                        if p.function_call is not None
+                    ]
+                    return (resp.text or "") if not calls else "", calls
+
+                resp = httpx.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.settings.groq_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self.settings.groq_model,
+                        "messages": state["messages"],
+                        "tools": self.openai_tools,
+                        "tool_choice": "auto",
+                        "temperature": 0.2,
+                    },
+                    timeout=60.0,
                 )
+                if resp.status_code >= 400:
+                    retry_after = resp.headers.get("retry-after")
+                    extra = f" (retry in {retry_after}s)" if retry_after else ""
+                    raise RuntimeError(f"Groq API {resp.status_code}{extra}: {resp.text[:400]}")
+                msg = resp.json()["choices"][0]["message"]
+                state["messages"].append(msg)
+                raw_calls = msg.get("tool_calls") or []
+                calls = [
+                    {
+                        "id": tc["id"],
+                        "name": tc["function"]["name"],
+                        "args": json.loads(tc["function"].get("arguments") or "{}"),
+                    }
+                    for tc in raw_calls
+                ]
+                return (msg.get("content") or "") if not calls else "", calls
             except Exception as exc:
                 msg = str(exc)
                 lower = msg.lower()
@@ -159,17 +243,32 @@ class BrowserAgent:
                 )
                 if not is_transient or attempt == max_retries - 1:
                     raise
-                match = re.search(r"retry in (\d+(?:\.\d+)?)s|retryDelay['\"]?:\s*['\"]?(\d+)s", msg, re.IGNORECASE)
+                if "perday" in lower or "per day" in lower:
+                    raise RuntimeError(
+                        f"Daily free-tier {self.provider} API quota exceeded. Switch model or API key in .env."
+                    ) from exc
+                match = re.search(
+                    r"(?:retry|try again) in (\d+(?:\.\d+)?)s|retryDelay['\"]?:\s*['\"]?(\d+)s",
+                    msg,
+                    re.IGNORECASE,
+                )
                 if match:
                     api_wait = float(match.group(1) or match.group(2)) + 1.5
+                    if api_wait > 120.0:
+                        raise RuntimeError(
+                            f"API requested a {api_wait/60:.0f}-minute cooldown (quota exhausted)."
+                        ) from exc
                     wait_sec = min(max(delay, api_wait), 65.0)
                 else:
                     wait_sec = delay
+                if on_status is not None:
+                    on_status(f"Rate-limited — retrying in {wait_sec:.0f}s")
                 time.sleep(wait_sec)
                 delay = min(delay * 2, 32.0)
+        return "", []
 
     def _summarize_failure(self, task: str, error: str, logger: StepLogger) -> str | None:
-        """Ask Gemini for a concise root-cause lesson from the failed step trace."""
+        """Ask the active LLM for a concise root-cause lesson from the failed step trace."""
         try:
             trace = [
                 {"step": s.step, "tool": s.tool, "args": s.args, "error": s.error}
@@ -179,16 +278,33 @@ class BrowserAgent:
                 f"Task failed: {task}\nError: {error}\nRecent steps: {json.dumps(trace)}\n"
                 "In 1-2 short sentences, state the root cause and exact fix for the next attempt."
             )
-            resp = self.client.models.generate_content(
-                model=self.settings.model,
-                contents=prompt,
-                config=types.GenerateContentConfig(temperature=0.1),
+            if self.provider == "gemini":
+                resp = self.client.models.generate_content(
+                    model=self.settings.model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.1),
+                )
+                return (resp.text or "").strip() or None
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.settings.groq_api_key}", "Content-Type": "application/json"},
+                json={"model": self.settings.groq_model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.1},
+                timeout=30.0,
             )
-            return (resp.text or "").strip() or None
+            if resp.status_code < 400:
+                return (resp.json()["choices"][0]["message"].get("content") or "").strip() or None
+            return None
         except Exception:
             return None
 
-    def run(self, task: str, start_url: str | None = None, run_id: str | None = None) -> RunLog:
+    def run(
+        self,
+        task: str,
+        start_url: str | None = None,
+        run_id: str | None = None,
+        on_screenshot: Callable[[bytes], None] | None = None,
+        on_status: Callable[[str], None] | None = None,
+    ) -> RunLog:
         """Execute a plain-English web task and return the structured RunLog."""
         logger = StepLogger(logs_dir=self.settings.logs_dir, run_id=run_id)
         hints = self.memory.retrieve_hints(task)
@@ -197,10 +313,18 @@ class BrowserAgent:
             prompt_parts.append(f"Starting URL: {start_url}")
         if hints:
             prompt_parts.append("Lessons from previous failed attempts:\n- " + "\n- ".join(hints))
+        user_prompt = "\n".join(prompt_parts)
 
-        contents: list[types.Content] = [
-            types.Content(role="user", parts=[types.Part.from_text(text="\n".join(prompt_parts))])
-        ]
+        conv_state: dict[str, Any] = (
+            {"contents": [types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)])]}
+            if self.provider == "gemini"
+            else {
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ]
+            }
+        )
 
         last_tool = ""
         final_answer = ""
@@ -213,27 +337,20 @@ class BrowserAgent:
             screenshots_dir=self.settings.screenshots_dir,
         ) as browser:
             for step_num in range(1, self.settings.max_steps + 1):
-                response = self._generate_with_retry(contents)
-
-                candidate = response.candidates[0]
-                contents.append(candidate.content)
-
-                function_calls = [
-                    part.function_call
-                    for part in (candidate.content.parts or [])
-                    if part.function_call is not None
-                ]
+                if on_status is not None:
+                    on_status(f"thinking (step {step_num} · {self.provider})")
+                text_out, function_calls = self._call_llm_with_retry(conv_state, on_status=on_status)
 
                 if not function_calls:
-                    final_answer = response.text or ""
+                    final_answer = text_out
                     success = True
                     break
 
-                tool_response_parts: list[types.Part] = []
+                gemini_parts: list[types.Part] = []
                 vision_parts: list[types.Part] = []
                 for fc in function_calls:
-                    name = fc.name
-                    args = dict(fc.args or {})
+                    name = fc["name"]
+                    args = fc["args"]
                     last_tool = name
                     t0 = time.perf_counter()
 
@@ -265,9 +382,18 @@ class BrowserAgent:
                     else:
                         try:
                             result = self._dispatch_tool(browser, name, args)
-                            if name == "read_page" and self.settings.vision_enabled:
-                                png = browser.screenshot_bytes()
-                                vision_parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
+                            if name == "read_page":
+                                if self.provider == "gemini" and self.settings.vision_enabled:
+                                    png = browser.screenshot_bytes()
+                                    vision_parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
+                                    if on_screenshot is not None:
+                                        on_screenshot(png)
+                                elif on_screenshot is not None:
+                                    on_screenshot(browser.screenshot_bytes())
+                            elif on_screenshot is not None and name in (
+                                "open_page", "click", "type_text", "select_option", "scroll", "go_back"
+                            ):
+                                on_screenshot(browser.screenshot_bytes())
                         except Exception as exc:
                             error_msg = str(exc)
                             result = {"status": "error", "error": error_msg}
@@ -284,14 +410,23 @@ class BrowserAgent:
                         error=error_msg,
                     )
 
-                    tool_response_parts.append(
-                        types.Part.from_function_response(
-                            name=name,
-                            response=result,
+                    if self.provider == "gemini":
+                        gemini_parts.append(types.Part.from_function_response(name=name, response=result))
+                    else:
+                        if name == "read_page":
+                            for prev in conv_state["messages"]:
+                                if prev.get("role") == "tool" and '"interactive_elements"' in prev.get("content", ""):
+                                    prev["content"] = '{"status": "omitted", "note": "Superseded by newer read_page"}'
+                        conv_state["messages"].append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": fc["id"],
+                                "content": json.dumps(result),
+                            }
                         )
-                    )
 
-                contents.append(types.Content(role="user", parts=tool_response_parts + vision_parts))
+                if self.provider == "gemini":
+                    conv_state["contents"].append(types.Content(role="user", parts=gemini_parts + vision_parts))
             else:
                 run_error = f"Reached max_steps ({self.settings.max_steps}) without completing the task."
                 final_answer = run_error

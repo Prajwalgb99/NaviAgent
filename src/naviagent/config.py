@@ -16,7 +16,10 @@ class Settings:
     """Runtime configuration loaded from environment variables or CLI flags."""
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
+    provider: str = os.getenv("NAVIAGENT_PROVIDER", "auto").lower()
     model: str = os.getenv("NAVIAGENT_MODEL", "gemini-2.5-flash")
+    groq_model: str = os.getenv("NAVIAGENT_GROQ_MODEL", "openai/gpt-oss-120b")
     headless: bool = os.getenv("NAVIAGENT_HEADLESS", "true").lower() in ("1", "true", "yes")
     vision_enabled: bool = os.getenv("NAVIAGENT_VISION", "true").lower() in ("1", "true", "yes")
     max_steps: int = int(os.getenv("NAVIAGENT_MAX_STEPS", "15"))

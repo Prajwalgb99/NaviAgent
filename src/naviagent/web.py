@@ -51,6 +51,15 @@ class _RunState:
             self._approval_decision = approved
             self._approval_event.set()
 
+    def set_screenshot(self, png: bytes) -> None:
+        with self._lock:
+            self.latest_screenshot = png
+
+    def set_status(self, status_text: str) -> None:
+        with self._lock:
+            if self.status not in ("completed", "failed", "awaiting_approval"):
+                self.status = status_text
+
     def to_dict(self) -> dict[str, Any]:
         with self._lock:
             return {
@@ -125,7 +134,13 @@ def _launch_run(
             tailer = threading.Thread(target=tail_logs, daemon=True)
             tailer.start()
 
-            run_log = agent.run(task=task, start_url=start_url, run_id=run_id)
+            run_log = agent.run(
+                task=task,
+                start_url=start_url,
+                run_id=run_id,
+                on_screenshot=state.set_screenshot,
+                on_status=state.set_status,
+            )
             stop_tail.set()
             tailer.join(timeout=1.0)
 
@@ -288,7 +303,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button type="button" class="tab-btn active" id="tab-console" onclick="switchTab('console')">Live Console</button>
       <button type="button" class="tab-btn" id="tab-eval" onclick="switchTab('eval')">20-Task Benchmark</button>
     </div>
-    <span class="pill">Playwright + Gemini + SafetyGate</span>
+    <div style="display:flex; gap:0.6rem; align-items:center;">
+      <a id="practice-link" href="#" target="_blank" class="pill" style="text-decoration:none; display:none;">Practice Portal &#8599;</a>
+      <span class="pill">Playwright + Gemini + SafetyGate</span>
+    </div>
   </header>
 
   <main>
@@ -352,13 +370,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div id="answer-box" class="answer-box"></div>
       </div>
 
-      <div class="card">
+      <div class="card" style="display:flex; flex-direction:column; gap:1rem;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h2 style="margin:0; font-size:1.15rem;">Live Execution Trace</h2>
+          <h2 style="margin:0; font-size:1.15rem;">Live Browser Viewport</h2>
           <span class="pill" id="run-status">Idle</span>
         </div>
-        <div class="timeline" id="timeline">
-          <div style="color:var(--muted); font-size:0.9rem;">Launch a task to see live tool calls, safety checks, and timings.</div>
+        <div style="border:1px solid var(--border); border-radius:10px; overflow:hidden; background:#020617;">
+          <div style="display:flex; align-items:center; gap:0.4rem; padding:0.45rem 0.75rem; background:rgba(30,41,59,0.7); border-bottom:1px solid var(--border); font-size:0.75rem; color:var(--muted);">
+            <span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
+            <span style="width:8px;height:8px;border-radius:50%;background:#f59e0b;display:inline-block;"></span>
+            <span style="width:8px;height:8px;border-radius:50%;background:#10b981;display:inline-block;"></span>
+            <span style="margin-left:0.5rem;">Chromium Headless Viewport</span>
+          </div>
+          <div id="viewport-empty" style="height:220px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:0.88rem;">
+            Run a task to watch live browser screenshots here.
+          </div>
+          <img id="live-viewport" src="" alt="Live browser viewport" style="width:100%; display:none; object-fit:contain; max-height:260px;">
+        </div>
+        <div>
+          <h3 style="margin:0 0 0.4rem 0; font-size:0.95rem; color:var(--muted);">Execution Trace</h3>
+          <div class="timeline" id="timeline" style="max-height:240px; margin-top:0;">
+            <div style="color:var(--muted); font-size:0.9rem;">Launch a task to see live tool calls, safety checks, and timings.</div>
+          </div>
         </div>
       </div>
     </section>
@@ -451,10 +484,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     async function pollRun() {
       if (!currentRunId) return;
-      const res = await fetch(`/api/runs/${currentRunId}`);
-      if (!res.ok) return;
-      const data = await res.json();
+      let data;
+      try {
+        const res = await fetch(`/api/runs/${currentRunId}`);
+        if (!res.ok) return;
+        data = await res.json();
+      } catch (_) {
+        return;
+      }
       document.getElementById('run-status').textContent = data.status;
+
+      if (data.has_screenshot) {
+        const vp = document.getElementById('live-viewport');
+        vp.src = `/api/runs/${currentRunId}/screenshot?t=${Date.now()}`;
+        vp.style.display = 'block';
+        document.getElementById('viewport-empty').style.display = 'none';
+      }
 
       const tl = document.getElementById('timeline');
       tl.innerHTML = data.steps.map(s => `
@@ -463,7 +508,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <span>Step ${s.step}: ${s.tool}</span>
             <span>${s.duration_ms} ms</span>
           </div>
-          <div class="mono">${JSON.stringify(s.args)}</div>
+          <div class="mono">${Object.entries(s.args || {}).map(([k,v]) => `${k}: ${v}`).join(' · ') || '—'}</div>
           ${s.requires_approval ? `<div style="color:var(--warn); margin-top:0.25rem;">SafetyGate: ${s.approved ? 'Approved' : 'Denied'}</div>` : ''}
           ${s.error ? `<div style="color:var(--danger); margin-top:0.25rem;">Error: ${s.error}</div>` : ''}
         </div>
@@ -504,7 +549,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('approval-box').classList.remove('active');
     }
 
+    async function loadPracticeUrl() {
+      try {
+        const res = await fetch('/api/practice-url');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.url) {
+          const link = document.getElementById('practice-link');
+          link.href = data.url;
+          link.style.display = 'inline-block';
+        }
+      } catch (_) {}
+    }
+
     loadEvalMetrics();
+    loadPracticeUrl();
   </script>
 </body>
 </html>
@@ -543,6 +602,26 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(json.loads(report_path.read_text(encoding="utf-8")))
             else:
                 self._send_json({})
+            return
+
+        if path == "/api/practice-url":
+            url = _ensure_practice_url(Settings())
+            self._send_json({"url": url})
+            return
+
+        if path.startswith("/api/runs/") and path.endswith("/screenshot"):
+            run_id = path.split("/")[-2]
+            state = _RUNS.get(run_id)
+            if state is None or state.latest_screenshot is None:
+                self._send_json({"error": "Screenshot not available"}, status=404)
+                return
+            img = state.latest_screenshot
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(img)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(img)
             return
 
         if path.startswith("/api/runs/"):
@@ -588,9 +667,13 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, status=404)
 
 
+class _ReusableThreadingServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+
+
 def serve_studio(port: int = 8501) -> None:
     """Start the NaviAgent Studio web server."""
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", port), StudioHandler)
+    server = _ReusableThreadingServer(("127.0.0.1", port), StudioHandler)
     print(f"NaviAgent Studio running at http://127.0.0.1:{port}/")
     try:
         server.serve_forever()
