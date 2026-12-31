@@ -1,6 +1,6 @@
 # NaviAgent
 
-A multimodal, LLM-powered browser agent built with **Playwright** and **Gemini (`google-genai`)** that executes multi-step web tasks from plain-English instructions, pauses for human approval before high-impact actions (`submit`, `payment`, `send`, `delete`), logs every step, learns from past failures, and includes **NaviAgent Studio** (a live web console) plus a **20-task evaluation benchmark**.
+A multimodal, LLM-powered browser agent built with **Playwright** and **Gemini / Groq** that executes multi-step web tasks from plain-English instructions, pauses for human approval before high-impact actions (`submit`, `payment`, `send`, `delete`), logs every step, learns from past failures, and includes **NaviAgent Studio** (a live web console with real-time viewport streaming) plus a **20-task evaluation benchmark**.
 
 ## Benchmark Results (20-Task Suite)
 
@@ -40,12 +40,13 @@ flowchart LR
 
 ## Key Features
 
+- **Multi-Provider LLM Support (Gemini & Groq)**: Works out-of-the-box with **Gemini** (`google-genai` with multimodal screenshots) or **Groq** (`openai/gpt-oss-120b` / `openai/gpt-oss-20b`), with automatic `read_page()` snapshot pruning and rate-limit retry handling.
 - **Numeric Element Indexing (`element_id`)**: Stamps interactive DOM controls with `data-navi-id` so the LLM references elements reliably by ID instead of brittle CSS selectors.
 - **Multimodal Vision**: Captures viewport PNG screenshots on `read_page` and attaches them to Gemini turns alongside visible text.
-- **Human-in-the-Loop Safety Gate**: Automatically pauses before high-impact clicks (`submit`, `pay`, `book`, `send`, `delete`), sensitive inputs (`password`, `cvv`, `credit-card`), and out-of-allowlist domains.
-- **NaviAgent Studio (`naviagent ui`)**: Dark-mode web console with KPI cards, task presets, live step trace streaming, and interactive **Approve / Deny** buttons.
+- **Human-in-the-Loop Safety Gate**: Automatically pauses before high-impact clicks (`submit`, `pay`, `book`, `send`, `delete`), sensitive inputs (`password`, `cvv`, `credit-card`), and out-of-allowlist domains, showing plain-English context in both CLI and Studio UI.
+- **NaviAgent Studio (`naviagent ui`)**: Glassmorphic dark-mode console with KPI cards, live headless Chromium viewport streaming, 20-task benchmark breakdown tab, public-web presets, and interactive **Approve / Deny** buttons.
 - **Failure-Learning Memory**: Generates root-cause lessons from failed runs and injects relevant hints into future tasks.
-- **20-Task Benchmark & `browser-use` Comparison**: Evaluates flights, e-commerce, forms, inbox, and cross-page workflows against a local practice portal.
+- **20-Task Benchmark & `browser-use` Comparison**: Evaluates flights (14 routes), e-commerce (11 products), forms, inbox (8 threads), cross-page workflows, and read-only public-web tasks (`--public`).
 
 ## Quick Start
 
@@ -57,10 +58,10 @@ flowchart LR
    playwright install chromium
    ```
 
-2. **Configure your Gemini API key:**
+2. **Configure your API key (Gemini or Groq):**
    ```powershell
    Copy-Item .env.example .env
-   # Edit .env and set GEMINI_API_KEY
+   # Edit .env and set GEMINI_API_KEY or GROQ_API_KEY
    ```
 
 3. **Launch NaviAgent Studio (Web UI):**
