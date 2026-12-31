@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Support &amp; Forms - NaviAgent Practice</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="index.html">NaviAgent Practice Portal</a>
+    <nav>
+      <a href="flights.html">Flights</a>
+      <a href="shop.html">Shop</a>
+      <a class="active" href="forms.html">Forms</a>
+      <a href="inbox.html">Inbox</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Support Ticket Form</h1>
+    <div class="card">
+      <form id="support-form" onsubmit="handleSubmit(event)">
+        <div class="row">
+          <div style="flex: 1;">
+            <label for="full-name">Full Name</label>
+            <input id="full-name" type="text" required placeholder="Alex Morgan">
+          </div>
+          <div style="flex: 1;">
+            <label for="email">Email</label>
+            <input id="email" type="email" required placeholder="alex@example.com">
+          </div>
+        </div>
+        <div class="row">
+          <div style="flex: 1;">
+            <label for="priority">Priority</label>
+            <select id="priority">
+              <option value="Low">Low</option>
+              <option value="Medium">Medium</option>
+              <option value="High">High</option>
+            </select>
+          </div>
+          <div style="flex: 1;">
+            <label for="topic">Topic</label>
+            <select id="topic">
+              <option value="Billing">Billing</option>
+              <option value="Technical">Technical</option>
+              <option value="Account">Account</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom: 1rem;">
+          <label for="details">Issue Details</label>
+          <textarea id="details" rows="4" required placeholder="Describe your issue..."></textarea>
+        </div>
+        <button id="submit-ticket-btn" type="submit">Submit Ticket</button>
+      </form>
+      <div id="form-status" class="status-banner" role="status"></div>
+    </div>
+  </main>
+
+  <script>
+    function handleSubmit(e) {
+      e.preventDefault();
+      const name = document.getElementById("full-name").value;
+      const topic = document.getElementById("topic").value;
+      const priority = document.getElementById("priority").value;
+      const banner = document.getElementById("form-status");
+      banner.textContent = `Ticket submitted for ${name} (${topic} - ${priority} priority).`;
+      banner.classList.add("visible");
+    }
+  </script>
+</body>
+</html>

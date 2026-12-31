@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Message Inbox - NaviAgent Practice</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="index.html">NaviAgent Practice Portal</a>
+    <nav>
+      <a href="flights.html">Flights</a>
+      <a href="shop.html">Shop</a>
+      <a href="forms.html">Forms</a>
+      <a class="active" href="inbox.html">Inbox</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Message Inbox</h1>
+    <div class="card">
+      <div class="row">
+        <div style="flex: 1;">
+          <label for="inbox-filter">Filter Messages</label>
+          <input id="inbox-filter" type="text" placeholder="Filter by sender or subject...">
+        </div>
+        <div>
+          <button id="inbox-filter-btn" type="button" onclick="renderMessages()">Filter</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="message-list" style="margin-top: 1rem;"></div>
+
+    <div class="card" style="margin-top: 1.5rem;">
+      <h2>Compose Reply</h2>
+      <div style="margin-bottom: 0.75rem;">
+        <label for="reply-to">To</label>
+        <input id="reply-to" type="text" placeholder="recipient@example.com">
+      </div>
+      <div style="margin-bottom: 0.75rem;">
+        <label for="reply-body">Message</label>
+        <textarea id="reply-body" rows="3" placeholder="Write your message..."></textarea>
+      </div>
+      <button id="send-message-btn" type="button" onclick="sendReply()">Send Message</button>
+      <div id="inbox-status" class="status-banner" role="status"></div>
+    </div>
+  </main>
+
+  <script>
+    let MESSAGES = [
+      { id: "m1", from: "hr@acme.test", subject: "Interview Schedule", body: "Your technical interview is scheduled for Thursday at 2:00 PM." },
+      { id: "m2", from: "billing@cloud.test", subject: "Invoice #4821", body: "Your monthly cloud invoice of $42.00 is ready for review." },
+      { id: "m3", from: "promo@deals.test", subject: "Weekend Flash Sale", body: "Use code SAVE10 on the online shop for 10% off." },
+      { id: "m4", from: "security@bank.test", subject: "Login Alert", body: "New login detected from Windows device." }
+    ];
+
+    function renderMessages() {
+      const q = document.getElementById("inbox-filter").value.trim().toLowerCase();
+      const filtered = MESSAGES.filter(m =>
+        !q || m.from.toLowerCase().includes(q) || m.subject.toLowerCase().includes(q) || m.body.toLowerCase().includes(q)
+      );
+      document.getElementById("message-list").innerHTML = filtered.map(m => `
+        <div class="card" style="margin-bottom: 0.75rem;" data-testid="msg-${m.id}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong>${m.subject}</strong> &mdash; <span style="color:var(--muted);">${m.from}</span>
+            </div>
+            <button type="button" class="danger" data-testid="delete-${m.id}" onclick="deleteMsg('${m.id}')">Delete</button>
+          </div>
+          <p style="margin-bottom:0;">${m.body}</p>
+        </div>
+      `).join("");
+    }
+
+    function deleteMsg(id) {
+      MESSAGES = MESSAGES.filter(m => m.id !== id);
+      renderMessages();
+      const banner = document.getElementById("inbox-status");
+      banner.textContent = `Deleted message ${id}.`;
+      banner.classList.add("visible");
+    }
+
+    function sendReply() {
+      const to = document.getElementById("reply-to").value.trim();
+      const body = document.getElementById("reply-body").value.trim();
+      const banner = document.getElementById("inbox-status");
+      banner.textContent = `Sent message to ${to}: "${body}"`;
+      banner.classList.add("visible");
+    }
+
+    renderMessages();
+  </script>
+</body>
+</html>

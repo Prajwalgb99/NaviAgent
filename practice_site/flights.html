@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Flight Search - NaviAgent Practice</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="index.html">NaviAgent Practice Portal</a>
+    <nav>
+      <a class="active" href="flights.html">Flights</a>
+      <a href="shop.html">Shop</a>
+      <a href="forms.html">Forms</a>
+      <a href="inbox.html">Inbox</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Flight Search</h1>
+    <div class="card">
+      <div class="row">
+        <div>
+          <label for="origin">From</label>
+          <input id="origin" type="text" value="Mumbai" placeholder="Origin city">
+        </div>
+        <div>
+          <label for="destination">To</label>
+          <input id="destination" type="text" placeholder="e.g. Delhi">
+        </div>
+        <div>
+          <label for="travel-day">Day</label>
+          <select id="travel-day">
+            <option value="any">Any Day</option>
+            <option value="next Friday">Next Friday</option>
+            <option value="Saturday">Saturday</option>
+            <option value="Monday">Monday</option>
+          </select>
+        </div>
+        <div>
+          <label for="stops-filter">Stops</label>
+          <select id="stops-filter">
+            <option value="all">All</option>
+            <option value="nonstop">Nonstop only</option>
+          </select>
+        </div>
+        <div>
+          <label for="sort-by">Sort</label>
+          <select id="sort-by">
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+            <option value="duration-asc">Duration: Shortest</option>
+          </select>
+        </div>
+        <div>
+          <button id="search-flights-btn" type="button" onclick="renderFlights()">Search Flights</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top: 1.5rem;">
+      <table id="flights-table">
+        <thead>
+          <tr>
+            <th>Airline</th>
+            <th>Route</th>
+            <th>Day</th>
+            <th>Stops</th>
+            <th>Duration</th>
+            <th>Price (INR)</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="flights-body"></tbody>
+      </table>
+    </div>
+
+    <div id="booking-status" class="status-banner" role="status"></div>
+  </main>
+
+  <script>
+    const FLIGHTS = [
+      { id: "AI-101", airline: "Air India", from: "Mumbai", to: "Delhi", day: "next Friday", stops: "Nonstop", durationMin: 130, price: 4850 },
+      { id: "6E-204", airline: "IndiGo", from: "Mumbai", to: "Delhi", day: "next Friday", stops: "Nonstop", durationMin: 125, price: 4199 },
+      { id: "SG-309", airline: "SpiceJet", from: "Mumbai", to: "Delhi", day: "next Friday", stops: "1 Stop", durationMin: 210, price: 3890 },
+      { id: "UK-955", airline: "Vistara", from: "Mumbai", to: "Delhi", day: "next Friday", stops: "Nonstop", durationMin: 135, price: 5400 },
+      { id: "QP-112", airline: "Akasa Air", from: "Mumbai", to: "Delhi", day: "next Friday", stops: "Nonstop", durationMin: 128, price: 4450 },
+      { id: "6E-510", airline: "IndiGo", from: "Mumbai", to: "Bengaluru", day: "next Friday", stops: "Nonstop", durationMin: 105, price: 3650 },
+      { id: "AI-640", airline: "Air India", from: "Mumbai", to: "Bengaluru", day: "Saturday", stops: "Nonstop", durationMin: 110, price: 4200 },
+      { id: "UK-811", airline: "Vistara", from: "Delhi", to: "Goa", day: "Saturday", stops: "Nonstop", durationMin: 150, price: 5900 },
+      { id: "6E-777", airline: "IndiGo", from: "Delhi", to: "Goa", day: "Monday", stops: "1 Stop", durationMin: 230, price: 4950 }
+    ];
+
+    function renderFlights() {
+      const origin = document.getElementById("origin").value.trim().toLowerCase();
+      const dest = document.getElementById("destination").value.trim().toLowerCase();
+      const day = document.getElementById("travel-day").value;
+      const stops = document.getElementById("stops-filter").value;
+      const sortBy = document.getElementById("sort-by").value;
+
+      let results = FLIGHTS.filter(f => {
+        if (origin && !f.from.toLowerCase().includes(origin)) return false;
+        if (dest && !f.to.toLowerCase().includes(dest)) return false;
+        if (day !== "any" && f.day !== day) return false;
+        if (stops === "nonstop" && f.stops !== "Nonstop") return false;
+        return true;
+      });
+
+      if (sortBy === "price-asc") results.sort((a, b) => a.price - b.price);
+      else if (sortBy === "price-desc") results.sort((a, b) => b.price - a.price);
+      else if (sortBy === "duration-asc") results.sort((a, b) => a.durationMin - b.durationMin);
+
+      const tbody = document.getElementById("flights-body");
+      tbody.innerHTML = results.map(f => `
+        <tr>
+          <td>${f.airline} (${f.id})</td>
+          <td>${f.from} -> ${f.to}</td>
+          <td>${f.day}</td>
+          <td><span class="badge">${f.stops}</span></td>
+          <td>${f.durationMin} min</td>
+          <td>Rs. ${f.price}</td>
+          <td><button type="button" data-testid="book-${f.id}" onclick="bookFlight('${f.id}', '${f.airline}', ${f.price})">Book &amp; Pay</button></td>
+        </tr>
+      `).join("");
+    }
+
+    function bookFlight(id, airline, price) {
+      const banner = document.getElementById("booking-status");
+      banner.textContent = `Booking confirmed for ${airline} (${id}) at Rs. ${price}.`;
+      banner.classList.add("visible");
+    }
+
+    renderFlights();
+  </script>
+</body>
+</html>

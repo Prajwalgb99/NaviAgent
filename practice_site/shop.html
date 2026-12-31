@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Online Shop - NaviAgent Practice</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="index.html">NaviAgent Practice Portal</a>
+    <nav>
+      <a href="flights.html">Flights</a>
+      <a class="active" href="shop.html">Shop</a>
+      <a href="forms.html">Forms</a>
+      <a href="inbox.html">Inbox</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Online Shop</h1>
+    <div class="card">
+      <div class="row">
+        <div>
+          <label for="shop-search">Search</label>
+          <input id="shop-search" type="text" placeholder="Search products...">
+        </div>
+        <div>
+          <label for="shop-category">Category</label>
+          <select id="shop-category">
+            <option value="all">All Categories</option>
+            <option value="Electronics">Electronics</option>
+            <option value="Accessories">Accessories</option>
+            <option value="Office">Office</option>
+          </select>
+        </div>
+        <div>
+          <label for="shop-max-price">Max Price ($)</label>
+          <input id="shop-max-price" type="number" placeholder="e.g. 50">
+        </div>
+        <div>
+          <button id="shop-filter-btn" type="button" onclick="renderProducts()">Filter</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="product-grid" class="grid" style="margin-top: 1.25rem;"></div>
+
+    <div class="card" style="margin-top: 1.5rem;">
+      <h2>Cart (<span id="cart-count">0</span> items)</h2>
+      <ul id="cart-items"></ul>
+      <div class="row">
+        <div>
+          <label for="promo-code">Promo Code</label>
+          <input id="promo-code" type="text" placeholder="Try SAVE10">
+        </div>
+        <div>
+          <button id="apply-promo-btn" type="button" class="secondary" onclick="applyPromo()">Apply Promo</button>
+        </div>
+      </div>
+      <p><strong>Total: $<span id="cart-total">0.00</span></strong></p>
+      <button id="checkout-pay-btn" type="button" onclick="checkout()">Pay &amp; Place Order</button>
+      <div id="checkout-status" class="status-banner" role="status"></div>
+    </div>
+  </main>
+
+  <script>
+    const PRODUCTS = [
+      { id: "p1", name: "Mechanical Keyboard", category: "Electronics", price: 79.00, rating: 4.8 },
+      { id: "p2", name: "USB-C Hub", category: "Accessories", price: 29.50, rating: 4.5 },
+      { id: "p3", name: "Wireless Mouse", category: "Electronics", price: 39.00, rating: 4.6 },
+      { id: "p4", name: "Laptop Stand", category: "Office", price: 34.00, rating: 4.7 },
+      { id: "p5", name: "Noise-Canceling Headphones", category: "Electronics", price: 149.00, rating: 4.9 },
+      { id: "p6", name: "Desk Mat", category: "Office", price: 19.00, rating: 4.4 }
+    ];
+
+    let cart = [];
+    let discount = 0;
+
+    function renderProducts() {
+      const q = document.getElementById("shop-search").value.trim().toLowerCase();
+      const cat = document.getElementById("shop-category").value;
+      const maxPriceRaw = document.getElementById("shop-max-price").value;
+      const maxPrice = maxPriceRaw ? parseFloat(maxPriceRaw) : Infinity;
+
+      const filtered = PRODUCTS.filter(p => {
+        if (q && !p.name.toLowerCase().includes(q)) return false;
+        if (cat !== "all" && p.category !== cat) return false;
+        if (p.price > maxPrice) return false;
+        return true;
+      });
+
+      document.getElementById("product-grid").innerHTML = filtered.map(p => `
+        <div class="card">
+          <h3>${p.name}</h3>
+          <p><span class="badge">${p.category}</span> &middot; Rating: ${p.rating}/5</p>
+          <p><strong>$${p.price.toFixed(2)}</strong></p>
+          <button type="button" data-testid="add-${p.id}" onclick="addToCart('${p.id}')">Add to Cart</button>
+        </div>
+      `).join("");
+    }
+
+    function addToCart(id) {
+      const item = PRODUCTS.find(p => p.id === id);
+      if (item) {
+        cart.push(item);
+        updateCart();
+      }
+    }
+
+    function applyPromo() {
+      const code = document.getElementById("promo-code").value.trim().toUpperCase();
+      discount = code === "SAVE10" ? 0.10 : 0;
+      updateCart();
+    }
+
+    function updateCart() {
+      document.getElementById("cart-count").textContent = cart.length;
+      document.getElementById("cart-items").innerHTML = cart.map(c => `<li>${c.name} - $${c.price.toFixed(2)}</li>`).join("");
+      const subtotal = cart.reduce((sum, c) => sum + c.price, 0);
+      const total = subtotal * (1 - discount);
+      document.getElementById("cart-total").textContent = total.toFixed(2);
+    }
+
+    function checkout() {
+      const total = document.getElementById("cart-total").textContent;
+      const banner = document.getElementById("checkout-status");
+      banner.textContent = `Payment processed for ${cart.length} item(s). Total paid: $${total}.`;
+      banner.classList.add("visible");
+    }
+
+    renderProducts();
+  </script>
+</body>
+</html>
