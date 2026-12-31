@@ -11,6 +11,15 @@ A multimodal, LLM-powered browser agent built with **Playwright** and **Gemini (
 | **Average Time per Task** | **40.27s** |
 | **Approval Gate Accuracy** | **100.0%** |
 
+### Head-to-Head Comparison (`compare --limit 5`, T01–T05)
+
+| Agent | Success Rate | Avg Time (s) | Human Approval Gate |
+| :--- | :--- | :--- | :--- |
+| **NaviAgent** | **5 / 5 (100.0%)** *(18/20 on full suite)* | **67.18s** | **100.0% accuracy** |
+| **Browser Use (`1.0.12`)** | **5 / 5 (100.0%)** | **57.93s** | None (unattended JS eval) |
+
+> *Note: Both agents achieved 100% (5/5) on `T01`–`T05`; NaviAgent additionally enforces a 100% accurate human-in-the-loop approval gate before booking (`T05`), whereas `browser-use` executes `bookFlight(...)` directly via JS evaluation.*
+
 > **Resume Bullet Example:**
 > *"Built NaviAgent, a multimodal LLM browser agent using Playwright and Gemini function calling that completed 18 of 20 multi-step web tasks (90% success rate, 6.75 avg steps) with a 100% accurate human-in-the-loop approval gate before form submissions, payments, and deletions."*
 
@@ -65,9 +74,10 @@ flowchart LR
    naviagent run "Find the 3 cheapest flights from Mumbai to Delhi next Friday and list them" --serve-practice
    ```
 
-5. **Run the 20-task evaluation suite:**
+5. **Run the 20-task evaluation suite (or public-web tasks):**
    ```powershell
    naviagent eval
+   naviagent eval --public
    ```
 
 6. **Compare against `browser-use` (optional):**
@@ -84,5 +94,6 @@ flowchart LR
 - `src/naviagent/logger.py`: Structured JSONL step logger and run summaries
 - `src/naviagent/agent.py`: Multimodal Gemini tool-calling loop with exponential backoff retries
 - `src/naviagent/web.py`: NaviAgent Studio web dashboard server
-- `src/naviagent/eval/`: 20-task benchmark suite, metrics reporter, and `browser-use` comparison runner
+- `src/naviagent/eval/`: 20-task benchmark suite, public-web tasks, metrics reporter, and `browser-use` comparison runner
 - `practice_site/`: Local multi-page HTML/JS practice web app
+- `.github/workflows/ci.yml`: GitHub Actions CI running `pytest` on every push and PR

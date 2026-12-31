@@ -16,13 +16,15 @@ from naviagent.eval.tasks import EVAL_TASKS
 
 
 async def _run_browser_use_task(instruction: str, start_url: str, model_name: str, api_key: str) -> tuple[str, float]:
-    from browser_use import Agent as BrowserUseAgent
+    from browser_use import Agent as BrowserUseAgent, Browser
     from browser_use.llm import ChatGoogle
 
     llm = ChatGoogle(model=model_name, api_key=api_key)
+    browser = Browser("chromium")
     agent = BrowserUseAgent(
         task=f"Start at {start_url}. {instruction}",
         llm=llm,
+        browser=browser,
     )
     t0 = time.perf_counter()
     history = await agent.run()

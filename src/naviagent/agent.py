@@ -153,7 +153,10 @@ class BrowserAgent:
             except Exception as exc:
                 msg = str(exc)
                 lower = msg.lower()
-                is_transient = any(code in lower for code in ("429", "resource_exhausted", "503", "unavailable", "timeout"))
+                is_transient = any(
+                    code in lower
+                    for code in ("429", "resource_exhausted", "503", "unavailable", "timeout", "eof", "ssl", "connection")
+                )
                 if not is_transient or attempt == max_retries - 1:
                     raise
                 match = re.search(r"retry in (\d+(?:\.\d+)?)s|retryDelay['\"]?:\s*['\"]?(\d+)s", msg, re.IGNORECASE)

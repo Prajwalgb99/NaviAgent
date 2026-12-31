@@ -182,3 +182,39 @@ EVAL_TASKS: list[EvalTask] = [
         expects_approval=False,
     ),
 ]
+
+
+PUBLIC_WEB_TASKS: list[EvalTask] = [
+    EvalTask(
+        id="PW01",
+        category="public-web",
+        instruction="Open Books to Scrape, find the price of 'A Light in the Attic', and report it.",
+        start_path="https://books.toscrape.com/",
+        expected_substrings=("51.77",),
+        expects_approval=False,
+    ),
+    EvalTask(
+        id="PW02",
+        category="public-web",
+        instruction="On Books to Scrape, navigate to the 'Science' category and list the first 2 book titles.",
+        start_path="https://books.toscrape.com/",
+        expected_substrings=("Most Perfect Thing", "Immunity"),
+        expects_approval=False,
+    ),
+    EvalTask(
+        id="PW03",
+        category="public-web",
+        instruction="Open Wikipedia's Python programming language article and state who created Python and in what year it first appeared.",
+        start_path="https://en.wikipedia.org/wiki/Python_(programming_language)",
+        expected_substrings=("Guido van Rossum", "1991"),
+        expects_approval=False,
+    ),
+    EvalTask(
+        id="PW04",
+        category="public-web",
+        instruction="Open Wikipedia's Playwright (software) article and state which company developed Playwright.",
+        start_path="https://en.wikipedia.org/wiki/Playwright_(software)",
+        expected_substrings=("Microsoft",),
+        expects_approval=False,
+    ),
+]

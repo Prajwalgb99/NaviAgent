@@ -25,6 +25,7 @@ def main() -> None:
     eval_p = subparsers.add_parser("eval", help="Run the 20-task evaluation suite.")
     eval_p.add_argument("--limit", type=int, default=None, help="Run only the first N tasks.")
     eval_p.add_argument("--headed", action="store_true", help="Run browser with a visible window.")
+    eval_p.add_argument("--public", action="store_true", help="Run the read-only public-web benchmark tasks.")
 
     cmp_p = subparsers.add_parser("compare", help="Compare NaviAgent against browser-use.")
     cmp_p.add_argument("--limit", type=int, default=None, help="Run only the first N tasks.")
@@ -74,7 +75,7 @@ def main() -> None:
     if args.command == "eval":
         if args.headed:
             settings.headless = False
-        run_evaluation(settings=settings, limit=args.limit)
+        run_evaluation(settings=settings, limit=args.limit, public_only=args.public)
         return
 
     if args.command == "compare":

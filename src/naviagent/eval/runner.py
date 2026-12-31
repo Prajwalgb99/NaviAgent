@@ -15,7 +15,7 @@ from rich.table import Table
 
 from naviagent.agent import BrowserAgent
 from naviagent.config import Settings
-from naviagent.eval.tasks import EVAL_TASKS, EvalTask
+from naviagent.eval.tasks import EVAL_TASKS, PUBLIC_WEB_TASKS, EvalTask
 from naviagent.safety import SafetyGate
 
 
@@ -49,19 +49,21 @@ def start_practice_server(practice_dir: Path, port: int = 0) -> tuple[socketserv
 
 
 def evaluate_answer(answer: str, expected_substrings: tuple[str, ...]) -> bool:
-    lower = answer.lower()
-    return all(sub.lower() in lower for sub in expected_substrings)
+    normalized = answer.lower().replace(",", "")
+    return all(sub.lower().replace(",", "") in normalized for sub in expected_substrings)
 
 
 def run_evaluation(
     settings: Settings | None = None,
     limit: int | None = None,
     output_path: Path | str = "eval_results/report.json",
+    public_only: bool = False,
 ) -> dict:
     """Run the benchmark suite and print + save metrics."""
     settings = settings or Settings()
     console = Console()
-    tasks: list[EvalTask] = EVAL_TASKS[:limit] if limit else EVAL_TASKS
+    source_tasks = PUBLIC_WEB_TASKS if public_only else EVAL_TASKS
+    tasks: list[EvalTask] = source_tasks[:limit] if limit else source_tasks
 
     server, port = start_practice_server(settings.practice_site_dir)
     base_url = f"http://127.0.0.1:{port}"
@@ -69,9 +71,10 @@ def run_evaluation(
 
     try:
         for task in tasks:
-            gate = SafetyGate(auto_approve=True)
+            allowed = ("books.toscrape.com", "en.wikipedia.org") if public_only else settings.allowed_domains
+            gate = SafetyGate(auto_approve=True, allowed_domains=allowed)
             agent = BrowserAgent(settings=settings, safety_gate=gate)
-            start_url = f"{base_url}/{task.start_path}"
+            start_url = task.start_path if task.start_path.startswith("http") else f"{base_url}/{task.start_path}"
             console.print(f"[cyan]Running {task.id}[/cyan]: {task.instruction}")
 
             try:

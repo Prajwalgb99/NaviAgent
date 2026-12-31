@@ -77,10 +77,19 @@ def _ensure_practice_url(settings: Settings) -> str:
     return f"http://127.0.0.1:{port}/index.html"
 
 
-def _launch_run(task: str, start_url: str | None, use_practice: bool, vision: bool, headless: bool) -> _RunState:
+def _launch_run(
+    task: str,
+    start_url: str | None,
+    use_practice: bool,
+    vision: bool,
+    headless: bool,
+    allowed_domains: tuple[str, ...] = (),
+) -> _RunState:
     settings = Settings()
     settings.vision_enabled = vision
     settings.headless = headless
+    if allowed_domains:
+        settings.allowed_domains = allowed_domains
 
     if use_practice and not start_url:
         start_url = _ensure_practice_url(settings)
@@ -286,16 +295,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <textarea id="task-input" rows="3" placeholder="e.g. Find the 3 cheapest flights from Mumbai to Delhi next Friday and list them"></textarea>
 
         <div class="presets">
-          <button type="button" class="ghost preset-btn" onclick="setPreset('Find the 3 cheapest flights from Mumbai to Delhi next Friday and list them')">Cheapest Flights</button>
-          <button type="button" class="ghost preset-btn" onclick="setPreset('Search for flights from Mumbai to Delhi next Friday and book the cheapest nonstop flight.')">Book Flight (Approval)</button>
-          <button type="button" class="ghost preset-btn" onclick="setPreset('Add the Wireless Mouse to the cart, apply promo code SAVE10, and report the final total.')">Shop + Promo</button>
-          <button type="button" class="ghost preset-btn" onclick="setPreset('In the inbox, delete the Weekend Flash Sale promotional message.')">Delete Email (Approval)</button>
+          <button type="button" class="ghost preset-btn" onclick="setPreset('Find the 3 cheapest flights from Mumbai to Delhi next Friday and list them', '')">Cheapest Flights</button>
+          <button type="button" class="ghost preset-btn" onclick="setPreset('Search for flights from Mumbai to Delhi next Friday and book the cheapest nonstop flight.', '')">Book Flight (Approval)</button>
+          <button type="button" class="ghost preset-btn" onclick="setPreset('Add the Wireless Mouse to the cart, apply promo code SAVE10, and report the final total.', '')">Shop + Promo</button>
+          <button type="button" class="ghost preset-btn" onclick="setPreset('In the inbox, delete the Weekend Flash Sale promotional message.', '')">Delete Email (Approval)</button>
+          <button type="button" class="ghost preset-btn" onclick="setPreset('Open Books to Scrape, find the price of A Light in the Attic, and report it.', 'https://books.toscrape.com/')">Public: Books to Scrape</button>
+          <button type="button" class="ghost preset-btn" onclick="setPreset('Open Wikipedia Python programming language article and state who created Python and in what year it first appeared.', 'https://en.wikipedia.org/wiki/Python_(programming_language)')">Public: Wikipedia</button>
         </div>
 
         <div class="row">
           <div style="flex:1;">
             <label for="url-input">Starting URL (optional, defaults to Practice Portal)</label>
             <input id="url-input" type="text" placeholder="Leave blank to use local Practice Portal">
+          </div>
+          <div style="flex:1;">
+            <label for="domains-input">Allowed Domains (SafetyGate Guardrail)</label>
+            <input id="domains-input" type="text" value="127.0.0.1,localhost,books.toscrape.com,en.wikipedia.org">
           </div>
         </div>
 
@@ -342,8 +357,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     let currentRunId = null;
     let pollTimer = null;
 
-    function setPreset(text) {
+    function setPreset(text, url) {
       document.getElementById('task-input').value = text;
+      document.getElementById('url-input').value = url || '';
     }
 
     async function loadEvalMetrics() {
@@ -363,6 +379,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const task = document.getElementById('task-input').value.trim();
       if (!task) return;
       const url = document.getElementById('url-input').value.trim() || null;
+      const domainsRaw = document.getElementById('domains-input').value.trim();
+      const allowed_domains = domainsRaw ? domainsRaw.split(',').map(d => d.trim()).filter(Boolean) : [];
       const vision = document.getElementById('vision-chk').checked;
       const headless = !document.getElementById('headed-chk').checked;
 
@@ -374,7 +392,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const res = await fetch('/api/runs', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ task, start_url: url, use_practice: !url, vision, headless })
+        body: JSON.stringify({ task, start_url: url, use_practice: !url, vision, headless, allowed_domains })
       });
       const data = await res.json();
       currentRunId = data.run_id;
@@ -494,12 +512,15 @@ class StudioHandler(http.server.BaseHTTPRequestHandler):
         path = urlparse(self.path).path
 
         if path == "/api/runs":
+            raw_domains = body.get("allowed_domains") or []
+            allowed = tuple(str(d).strip().lower() for d in raw_domains if str(d).strip())
             state = _launch_run(
                 task=body["task"],
                 start_url=body.get("start_url"),
                 use_practice=bool(body.get("use_practice", True)),
                 vision=bool(body.get("vision", True)),
                 headless=bool(body.get("headless", True)),
+                allowed_domains=allowed,
             )
             self._send_json({"run_id": state.run_id}, status=201)
             return
